@@ -498,10 +498,17 @@
         <label><input type="radio" name="repayType" value="principal"> 元金均等</label>
       </div>
 
-      <label>ボーナス返済（借入額に対する割合 %／0で無し）</label>
-      <input type="number" id="bonusRatio" value="0" min="0" max="50" step="1">
+      <label>ボーナス返済（1回あたりの加算額・万円／年2回・0で無し）※元金均等の場合は初回の加算額</label>
+      <input type="number" id="bonusAmount" value="0" min="0" step="0.5">
+      <div class="note">※毎月の返済に加えて、夏・冬のボーナス月にこの金額を上乗せして返済するイメージです（年2回）。</div>
 
-      <div class="calc-main">
+      <label>計算方法</label>
+      <div class="radio-group">
+        <label><input type="radio" name="loanCalcMode" value="monthly" checked> 毎月の返済額から計算（基本）</label>
+        <label><input type="radio" name="loanCalcMode" value="amount"> 借入金額から直接指定する</label>
+      </div>
+
+      <div class="calc-main" id="calcPanelMonthly">
         <div class="calc-main-title">毎月の返済額から計算</div>
         <label>希望する毎月の返済額（万円）※元金均等の場合は初回の返済額</label>
         <input type="number" id="targetMonthly" step="0.1" placeholder="例：8.5">
@@ -511,11 +518,11 @@
       <div class="calc-result" id="loanResult"></div>
       <div class="note">※簡易計算による目安です。ボーナス返済は年2回（夏・冬）を想定し、ボーナス分の金利は年率の1/2を半年複利として計算しています。実際の返済額は金融機関の計算方式により異なります。</div>
 
-      <div class="calc-sub">
-        <div class="calc-sub-title">借入金額から計算（サブ／直接指定）</div>
+      <div class="calc-sub" id="calcPanelAmount">
+        <div class="calc-sub-title">借入金額から計算（直接指定）</div>
         <label>借入金額（万円）</label>
-        <input type="number" id="loanAmount" value="3000" step="1">
-        <div class="note">上の「毎月の返済額から計算」を使うと、この欄は自動で書き換わります。特定の借入金額で試算したい場合はここへ直接入力してください。</div>
+        <input type="number" id="loanAmount" value="3000" step="1" readonly>
+        <div class="note" id="loanAmountNote">上の「毎月の返済額から計算」を選んでいる間は、この欄は自動で書き換わります。特定の借入金額で試算したい場合は、上の「計算方法」で「借入金額から直接指定する」を選んでください。</div>
       </div>
     </div>
 
@@ -645,7 +652,7 @@
       <div class="col-title">プラン比較</div>
       <table class="cmp">
         <thead>
-          <tr><th>プラン</th><th>金利</th><th>期間</th><th>毎月の返済額</th><th>利息総額</th><th>総返済額</th><th>本命との差額</th></tr>
+          <tr><th>プラン</th><th>金利</th><th>期間</th><th>借入金額</th><th>毎月の返済額</th><th>借入金額の差</th><th>毎月の返済額の差</th></tr>
         </thead>
         <tbody id="cmpTableBody"></tbody>
       </table>
@@ -918,7 +925,7 @@ const state = {
     {label:"親族からの援助等", amount:0, locked:false},
   ],
   loanScenarios: [
-    {label:"比較プランB（固定金利）", amount:3000, rate:1.9, years:35, type:"equal", bonusRatio:0},
+    {label:"比較プランB（固定金利）", amount:3000, rate:1.9, years:35, type:"equal", bonusAmount:0},
   ],
   nextSteps: {
     topics: [
@@ -937,6 +944,7 @@ const state = {
 
 /* ========================= ユーティリティ ========================= */
 const fmt = n => Math.round(n).toLocaleString('ja-JP');
+const fmt1 = n => (Math.round(n*10)/10).toLocaleString('ja-JP',{minimumFractionDigits:1, maximumFractionDigits:1});
 const $ = id => document.getElementById(id);
 
 function todayStr(){
@@ -991,9 +999,8 @@ function renderUseRow(item, idx){
     ` : '';
 
     return `
-      <div class="item-row">
+      <div class="item-row" style="grid-template-columns:1fr 30px;">
         <input type="text" value="${item.label}" data-type="uses" data-field="label" data-idx="${idx}">
-        <input type="number" value="${item.amount}" data-type="uses" data-field="amount" data-idx="${idx}" ${item.calcMode?'readonly':''}>
         <button class="remove-x" data-type="uses" data-idx="${idx}" title="削除">✕</button>
       </div>
       <div class="building-calc">
@@ -1002,6 +1009,8 @@ function renderUseRow(item, idx){
           坪単価から自動計算する
         </label>
         ${calcFieldsHtml}
+        <label style="margin-top:10px;">建築工事費（万円）</label>
+        <input type="number" value="${item.amount}" data-type="uses" data-field="amount" data-idx="${idx}" readonly>
       </div>`;
   }
   return `
@@ -1106,7 +1115,7 @@ function renderScenarioEditors(){
         <div><label>借入金額（万円）</label><input type="number" value="${sc.amount}" data-sc="amount" data-idx="${i}"></div>
         <div><label>金利（年率%）</label><input type="number" step="0.01" value="${sc.rate}" data-sc="rate" data-idx="${i}"></div>
         <div><label>期間（年）</label><input type="number" value="${sc.years}" data-sc="years" data-idx="${i}"></div>
-        <div><label>ボーナス割合（%）</label><input type="number" value="${sc.bonusRatio}" data-sc="bonusRatio" data-idx="${i}"></div>
+        <div><label>ボーナス加算額（万円）</label><input type="number" step="0.5" value="${sc.bonusAmount}" data-sc="bonusAmount" data-idx="${i}"></div>
         <div style="grid-column:1/3;">
           <label>返済方式</label>
           <select data-sc="type" data-idx="${i}">
@@ -1123,7 +1132,7 @@ function renderScenarioEditors(){
       const {sc, idx} = e.target.dataset;
       const field = sc;
       let val = e.target.value;
-      if(field==='amount'||field==='rate'||field==='years'||field==='bonusRatio') val = parseFloat(val)||0;
+      if(field==='amount'||field==='rate'||field==='years'||field==='bonusAmount') val = parseFloat(val)||0;
       state.loanScenarios[idx][field] = val;
       renderDocument();
     });
@@ -1136,7 +1145,7 @@ function renderScenarioEditors(){
   });
 }
 $('addScenario').addEventListener('click', ()=>{
-  state.loanScenarios.push({label:`比較プラン${state.loanScenarios.length+2}`, amount:parseFloat($('loanAmount').value)||3000, rate:1.5, years:parseInt($('loanYears').value)||35, type:'equal', bonusRatio:0});
+  state.loanScenarios.push({label:`比較プラン${state.loanScenarios.length+2}`, amount:parseFloat($('loanAmount').value)||3000, rate:1.5, years:parseInt($('loanYears').value)||35, type:'equal', bonusAmount:0});
   renderScenarioEditors(); renderDocument();
 });
 
@@ -1333,54 +1342,96 @@ $('fetchRatesBtn').addEventListener('click', async ()=>{
 });
 
 /* ========================= ローン計算 ========================= */
+function getLoanCalcMode(){
+  const el = document.querySelector('input[name=loanCalcMode]:checked');
+  return el ? el.value : 'monthly';
+}
+
 function calcLoan(){
   const P = parseFloat($('loanAmount').value)||0;      // 万円
   const annualRatePct = parseFloat($('loanRate').value)||0;
   const years = parseInt($('loanYears').value)||0;
   const type = document.querySelector('input[name=repayType]:checked').value;
-  const bonusRatioPct = parseFloat($('bonusRatio').value)||0;
-  return calcLoanParams(P, annualRatePct, years, type, bonusRatioPct);
+  const bonusAmount = parseFloat($('bonusAmount').value)||0;
+  return calcLoanParams(P, annualRatePct, years, type, bonusAmount);
 }
 
-/* 毎月の返済額（元利均等：一定額／元金均等：初回額）から借入可能額を逆算 */
-function reverseCalcPrincipal(targetMonthly, annualRatePct, years, type, bonusRatioPct){
-  const n = years*12;
-  const rm = annualRatePct/100/12;
-  const bonusRatio = Math.min(50,Math.max(0,bonusRatioPct))/100;
-
-  let Pmonth;
+/* 一定の定期返済額（元利均等：一定額／元金均等：初回額）から、その返済を賄う元本を逆算する汎用式 */
+function reverseCalcGeneric(targetPayment, ratePerPeriod, nPeriods, type){
+  if(nPeriods<=0 || targetPayment<=0) return 0;
   if(type==='equal'){
-    if(n<=0) return 0;
-    Pmonth = rm===0 ? targetMonthly*n : targetMonthly*(Math.pow(1+rm,n)-1)/(rm*Math.pow(1+rm,n));
-  } else {
-    const denom = (1/n) + rm;
-    Pmonth = denom>0 ? targetMonthly/denom : 0;
+    return ratePerPeriod===0
+      ? targetPayment*nPeriods
+      : targetPayment*(Math.pow(1+ratePerPeriod,nPeriods)-1)/(ratePerPeriod*Math.pow(1+ratePerPeriod,nPeriods));
   }
-  return bonusRatio<1 ? Pmonth/(1-bonusRatio) : Pmonth;
+  const denom = (1/nPeriods) + ratePerPeriod;
+  return denom>0 ? targetPayment/denom : 0;
+}
+
+/* 計算方法（毎月／借入金額）の見た目・入力可否を切り替える */
+function updateCalcModeUI(){
+  const mode = getLoanCalcMode();
+  const monthlyPanel = $('calcPanelMonthly');
+  const amountPanel = $('calcPanelAmount');
+  const monthlyInput = $('targetMonthly');
+  const amountInput = $('loanAmount');
+  const amountNote = $('loanAmountNote');
+  if(mode==='monthly'){
+    monthlyPanel.className = 'calc-main';
+    amountPanel.className = 'calc-sub';
+    monthlyInput.readOnly = false;
+    amountInput.readOnly = true;
+    amountNote.textContent = '上の「毎月の返済額から計算」を選んでいる間は、この欄は自動で書き換わります。特定の借入金額で試算したい場合は、上の「計算方法」で「借入金額から直接指定する」を選んでください。';
+  } else {
+    monthlyPanel.className = 'calc-sub';
+    amountPanel.className = 'calc-main';
+    monthlyInput.readOnly = true;
+    amountInput.readOnly = false;
+    amountNote.textContent = '借入金額を直接入力して試算できます。「毎月の返済額から計算」に戻すと、この欄は再び自動計算になります。';
+  }
 }
 
 function applyTargetMonthly(){
-  const target = parseFloat($('targetMonthly').value)||0;
   const noteEl = $('targetMonthlyNote');
+  if(getLoanCalcMode()!=='monthly'){
+    noteEl.textContent = '';
+    return;
+  }
+  const target = parseFloat($('targetMonthly').value)||0;
   if(target<=0){
     noteEl.textContent = '';
+    renderDocument();
     return;
   }
   const annualRatePct = parseFloat($('loanRate').value)||0;
   const years = parseInt($('loanYears').value)||0;
   const type = document.querySelector('input[name=repayType]:checked').value;
-  const bonusRatioPct = parseFloat($('bonusRatio').value)||0;
-  const P = reverseCalcPrincipal(target, annualRatePct, years, type, bonusRatioPct);
+  const bonusAmount = parseFloat($('bonusAmount').value)||0;
 
+  const n = years*12;
+  const rm = annualRatePct/100/12;
+  const Pmonth = reverseCalcGeneric(target, rm, n, type);
+
+  const nBonus = years*2;
+  const rb = annualRatePct/100/2;
+  const Pbonus = bonusAmount>0 ? reverseCalcGeneric(bonusAmount, rb, nBonus, type) : 0;
+
+  const P = Pmonth + Pbonus;
   $('loanAmount').value = Math.round(P);
   noteEl.innerHTML = `→ 借入可能額（概算）：<b>${fmt(P)} 万円</b>`;
   renderDocument();
 }
 $('targetMonthly').addEventListener('input', applyTargetMonthly);
 document.querySelectorAll('input[name=repayType]').forEach(r=>r.addEventListener('change', applyTargetMonthly));
-['loanRate','loanYears','bonusRatio'].forEach(id=>{
+document.querySelectorAll('input[name=loanCalcMode]').forEach(r=>r.addEventListener('change', ()=>{
+  updateCalcModeUI();
+  if(getLoanCalcMode()==='monthly') applyTargetMonthly();
+  else renderDocument();
+}));
+['loanRate','loanYears','bonusAmount'].forEach(id=>{
   $(id).addEventListener('input', applyTargetMonthly);
 });
+updateCalcModeUI();
 
 /* ========================= エルメ連携（お客様情報の検索・反映） ========================= */
 const LME_NAME_KEYS = ['お名前','氏名','お客様名','name','Name'];
@@ -1490,15 +1541,15 @@ async function lmeSearch(){
 }
 $('lmeSearchBtn').addEventListener('click', lmeSearch);
 
-function calcLoanParams(P, annualRatePct, years, type, bonusRatioPct){
+function calcLoanParams(P, annualRatePct, years, type, bonusAmount){
 
   const n = years*12;
   const rm = annualRatePct/100/12;
-  const bonusRatio = Math.min(50,Math.max(0,bonusRatioPct))/100;
-  const Pbonus = P*bonusRatio;
-  const Pmonth = P - Pbonus;
   const nBonus = years*2;
   const rb = annualRatePct/100/2;
+  const PbonusRaw = bonusAmount>0 ? reverseCalcGeneric(bonusAmount, rb, nBonus, type) : 0;
+  const Pbonus = Math.min(Math.max(0,PbonusRaw), P);
+  const Pmonth = P - Pbonus;
 
   const yearly = []; // {year, paid, interest, balanceEnd}
   for(let y=0;y<years;y++) yearly.push({year:y+1, paid:0, interest:0, balanceEnd:0});
@@ -1552,7 +1603,7 @@ function calcLoanParams(P, annualRatePct, years, type, bonusRatioPct){
   });
 
   return {
-    P, Pmonth, Pbonus, type, years, annualRatePct, bonusRatioPct,
+    P, Pmonth, Pbonus, type, years, annualRatePct, bonusAmount,
     monthlyPay, firstM, lastM, totalIntM,
     bonusPay, firstB, lastB, totalIntB,
     totalInterest: totalIntM+totalIntB,
@@ -1564,9 +1615,9 @@ function calcLoanParams(P, annualRatePct, years, type, bonusRatioPct){
 function renderLoanResult(res){
   const isEqual = res.type==='equal';
   const monthlyLine = isEqual
-    ? `<div class="line"><span>毎月の返済額</span><span>${fmt(res.monthlyPay)} 万円</span></div>`
-    : `<div class="line"><span>毎月の返済額（初回）</span><span>${fmt(res.firstM)} 万円</span></div>
-       <div class="line"><span>毎月の返済額（最終）</span><span>${fmt(res.lastM)} 万円</span></div>`;
+    ? `<div class="line"><span>毎月の返済額</span><span>${fmt1(res.monthlyPay)} 万円</span></div>`
+    : `<div class="line"><span>毎月の返済額（初回）</span><span>${fmt1(res.firstM)} 万円</span></div>
+       <div class="line"><span>毎月の返済額（最終）</span><span>${fmt1(res.lastM)} 万円</span></div>`;
   const bonusLine = res.Pbonus>0
     ? (isEqual
         ? `<div class="line"><span>ボーナス時加算額（年2回）</span><span>${fmt(res.bonusPay)} 万円</span></div>`
@@ -1576,46 +1627,52 @@ function renderLoanResult(res){
   $('loanResult').innerHTML = `
     ${monthlyLine}
     ${bonusLine}
-    <div class="line"><span>利息総額（概算）</span><span>${fmt(res.totalInterest)} 万円</span></div>
-    <div class="line total"><span>総返済額（概算）</span><span>${fmt(res.totalPayment)} 万円</span></div>
   `;
 }
 
 /* ========================= 2枚目：複数ローン案の比較 ========================= */
 function scenarioMonthlyDisplay(res){
-  return res.type==='equal' ? `${fmt(res.monthlyPay)}万円` : `${fmt(res.firstM)}〜${fmt(res.lastM)}万円`;
+  return res.type==='equal' ? `${fmt1(res.monthlyPay)}万円` : `${fmt1(res.firstM)}〜${fmt1(res.lastM)}万円`;
+}
+
+function monthlyRepresentative(res){
+  return res.type==='equal' ? res.monthlyPay : (res.firstM+res.lastM)/2;
 }
 
 function renderComparisonPage(honmei){
   const rows = [];
   rows.push({label:'本命プラン', res: honmei, honmei:true});
   state.loanScenarios.forEach(sc=>{
-    const res = calcLoanParams(sc.amount, sc.rate, sc.years, sc.type, sc.bonusRatio);
+    const res = calcLoanParams(sc.amount, sc.rate, sc.years, sc.type, sc.bonusAmount);
     rows.push({label: sc.label, res, honmei:false});
   });
 
   $('cmpTableBody').innerHTML = rows.map(r=>{
-    const diff = r.honmei ? null : r.res.totalPayment - honmei.totalPayment;
-    const diffCell = r.honmei
+    const loanDiff = r.honmei ? null : r.res.P - honmei.P;
+    const monthlyDiff = r.honmei ? null : monthlyRepresentative(r.res) - monthlyRepresentative(honmei);
+    const loanDiffCell = r.honmei
       ? '－'
-      : `<span class="${diff>=0?'diff-plus':'diff-minus'}">${diff>=0?'＋':'－'}${fmt(Math.abs(diff))}万円</span>`;
+      : `<span class="${loanDiff>=0?'diff-plus':'diff-minus'}">${loanDiff>=0?'＋':'－'}${fmt(Math.abs(loanDiff))}万円</span>`;
+    const monthlyDiffCell = r.honmei
+      ? '－'
+      : `<span class="${monthlyDiff>=0?'diff-plus':'diff-minus'}">${monthlyDiff>=0?'＋':'－'}${fmt1(Math.abs(monthlyDiff))}万円</span>`;
     return `<tr class="${r.honmei?'honmei':''}">
       <td>${escapeHtml(r.label)}</td>
       <td>${r.res.annualRatePct}%</td>
       <td>${r.res.years}年</td>
+      <td>${fmt(r.res.P)}万円</td>
       <td>${scenarioMonthlyDisplay(r.res)}</td>
-      <td>${fmt(r.res.totalInterest)}万円</td>
-      <td>${fmt(r.res.totalPayment)}万円</td>
-      <td>${diffCell}</td>
+      <td>${loanDiffCell}</td>
+      <td>${monthlyDiffCell}</td>
     </tr>`;
   }).join('');
 
   if(state.loanScenarios.length){
-    const cheapest = rows.slice(1).reduce((a,b)=> b.res.totalPayment < a.res.totalPayment ? b : a, rows[1]);
-    const diff = honmei.totalPayment - cheapest.res.totalPayment;
+    const cheapest = rows.slice(1).reduce((a,b)=> monthlyRepresentative(b.res) < monthlyRepresentative(a.res) ? b : a, rows[1]);
+    const diff = monthlyRepresentative(honmei) - monthlyRepresentative(cheapest.res);
     $('cmpNote').textContent = diff > 0
-      ? `比較の結果、「${cheapest.label}」の方が総返済額で約${fmt(diff)}万円少なくなる計算です。金利タイプや返済期間による違いをご確認のうえ、ご相談ください。`
-      : `比較の結果、本命プランが最も総返済額の少ないプランです。`;
+      ? `比較の結果、「${cheapest.label}」の方が毎月の返済額で約${fmt1(diff)}万円少なくなる計算です。金利タイプや返済期間による違いをご確認のうえ、ご相談ください。`
+      : `比較の結果、本命プランが最も毎月の返済額の少ないプランです。`;
   } else {
     $('cmpNote').textContent = '左パネル「複数ローン案の比較」から比較したいプランを追加すると、こちらに一覧表示されます。';
   }
@@ -1688,7 +1745,7 @@ function renderSummaryPage(res, usesTotal, sourcesTotal, diff){
   $('sumLoanAmount').textContent = `${fmt(res.P)} 万円`;
 
   const isEqual = res.type==='equal';
-  const monthlyDisplay = isEqual ? `${fmt(res.monthlyPay)} 万円` : `${fmt(res.firstM)}〜${fmt(res.lastM)} 万円`;
+  const monthlyDisplay = isEqual ? `${fmt1(res.monthlyPay)} 万円` : `${fmt1(res.firstM)}〜${fmt1(res.lastM)} 万円`;
   $('sumMonthly').textContent = monthlyDisplay;
 
   const box = $('sumBalanceBox');
@@ -1788,7 +1845,7 @@ function renderDocument(){
   renderNextStepsPage();
 
   const isEqual = res.type==='equal';
-  const monthlyDisplay = isEqual ? `${fmt(res.monthlyPay)} 万円` : `${fmt(res.firstM)}〜${fmt(res.lastM)} 万円`;
+  const monthlyDisplay = isEqual ? `${fmt1(res.monthlyPay)} 万円` : `${fmt1(res.firstM)}〜${fmt1(res.lastM)} 万円`;
   const bonusDisplay = res.Pbonus>0
     ? (isEqual ? `${fmt(res.bonusPay)} 万円` : `${fmt(res.firstB)}〜${fmt(res.lastB)} 万円`)
     : 'なし';
@@ -1798,11 +1855,8 @@ function renderDocument(){
     <div class="item"><div class="k">金利（年率）</div><div class="v">${res.annualRatePct} %</div></div>
     <div class="item"><div class="k">返済期間</div><div class="v">${res.years} 年</div></div>
     <div class="item"><div class="k">返済方式</div><div class="v">${res.type==='equal'?'元利均等':'元金均等'}</div></div>
-    <div class="item"><div class="k">ボーナス返済割合</div><div class="v">${res.bonusRatioPct} %</div></div>
     <div class="item"><div class="k">毎月の返済額</div><div class="v">${monthlyDisplay}</div></div>
-    <div class="item"><div class="k">ボーナス時加算額</div><div class="v">${bonusDisplay}</div></div>
-    <div class="item"><div class="k">利息総額（概算）</div><div class="v">${fmt(res.totalInterest)} 万円</div></div>
-    <div class="item"><div class="k">総返済額（概算）</div><div class="v">${fmt(res.totalPayment)} 万円</div></div>
+    <div class="item"><div class="k">ボーナス時加算額（年2回）</div><div class="v">${bonusDisplay}</div></div>
   `;
 
   $('loanRefBox').innerHTML =
@@ -1816,7 +1870,7 @@ function escapeHtml(s){
 }
 
 /* ========================= イベント ========================= */
-['clientName','clientAddress','clientPhone','docDate','loanAmount','loanRate','loanYears','bonusRatio',
+['clientName','clientAddress','clientPhone','docDate','loanAmount','loanRate','loanYears','bonusAmount',
  'annualIncome','currentMonthlyCost',
  'buildingTaxValue','landTaxValue','loanDeductionRate',
  'nextVisitDate','staffName','staffContact'].forEach(id=>{
