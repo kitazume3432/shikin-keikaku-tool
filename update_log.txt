@@ -1,5 +1,5 @@
 ============================================== 
-Update started: 2026/08/07 15:49:09.74 
-Folder: U:\AI\北爪\ツール更新\shikin-keikaku-tool 
+Update started: 令和8年10月08日 木 13:35:20.80 
+Folder: Z:\shikin-keikaku-tool 
 ============================================== 
-Overwrote index.html with: index (34).html 
+Overwrote index.html with: index (79).html 

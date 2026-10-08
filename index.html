@@ -432,7 +432,7 @@
     <div class="section">
       <div class="section-head"><span class="no">01</span><h2>お客様情報</h2></div>
       <label>お客様名</label>
-      <input type="text" id="clientName" placeholder="例：山田様">
+      <input type="text" id="clientName" placeholder="例：山田　太郎">
       <label>ご住所</label>
       <input type="text" id="clientAddress" placeholder="例：群馬県〇〇市〇〇町1-2-3">
       <label>電話番号</label>
@@ -1779,7 +1779,8 @@ function renderNextStepsPage(){
 
 /* ========================= 資金計画書（印刷用）描画 ========================= */
 function renderDocument(){
-  const clientName = $('clientName').value || '－';
+  const clientNameRaw = $('clientName').value.trim();
+  const clientName = clientNameRaw ? (clientNameRaw.endsWith('様') ? clientNameRaw : clientNameRaw + '様') : '－';
   const docDate = $('docDate').value || '－';
   $('pClientNameCover').textContent = clientName;
   $('pDocDateCover').textContent = docDate;
