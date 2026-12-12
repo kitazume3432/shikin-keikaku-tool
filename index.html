@@ -1934,5 +1934,40 @@ renderScenarioEditors();
 renderNextStepsEditors();
 renderDocument();
 </script>
+<!-- ============ お客様カルテ連携 ============ -->
+<script src="https://kitazume3432.github.io/customer-karte/karte-link.js"></script>
+<script>
+if (window.KarteLink) KarteLink.attach({
+  tool: '資金計画書作成ツール',
+  fill: {
+    '#clientName':    'name',
+    '#clientAddress': 'address',
+    '#clientPhone':   'phone',
+    '#staffName':     'tantou_eigyo'
+  },
+  // 建築工事費(坪数・階数・工法)と自己資金は、入力欄ではなく内部の表に入れる
+  need: ['nobeyuka_tsubo', 'kaisu', 'kouzou', 'jikoshikin'],
+  onLoad: function (v) {
+    var b = state.uses.find(function (u) { return u.isBuildingCost; });
+    if (b) {
+      if (v.nobeyuka_tsubo !== '' && v.nobeyuka_tsubo != null) { b.tsubo = Number(v.nobeyuka_tsubo); b.calcMode = true; }
+      if (v.kaisu === '平屋') b.floors = 'hiraya'; else if (v.kaisu === '2階建') b.floors = 'nikai';
+      if (v.kouzou) b.method = /SE/i.test(v.kouzou) ? 'se' : 'zairai';
+    }
+    var own = state.sources.find(function (x) { return /自己資金/.test(x.label); });
+    if (own && v.jikoshikin !== '' && v.jikoshikin != null) own.amount = Math.round(Number(v.jikoshikin) / 10000);
+    renderItemEditors();
+    renderDocument();
+  },
+  checks: [
+    '他のローンの有無・クレジットカードの枚数を確認して入力しましたか？',
+    '金利・返済期間・希望の毎月返済額(または借入金額)を入力しましたか？',
+    'ご年収・現在のお住まいの費用を入力しましたか？',
+    '土地購入費用・諸経費を今回のお客様の内容にしましたか？',
+    '次回のご来店予定日・ご相談内容を入力しましたか？'
+  ],
+  guard: ['#printBtn']
+});
+</script>
 </body>
 </html>
